@@ -112,6 +112,8 @@ class SumoSimulation:
 
     def initialize_episode(self, episode_id, scenario, n_vehicles):
         self.active_vehicles = set()
+        self.vehicles_departed = 0
+        self.vehicles_arrived = 0
 
         resolved_scenario = self._resolve_scenario(scenario)
         vehicle_dict, vehicle_num, scenario_used = self.traffic_gen.generate_traffic(
@@ -132,10 +134,14 @@ class SumoSimulation:
 
     def simulation_step(self):
         self.libsumo.simulationStep()
+        departed = self.libsumo.simulation.getDepartedIDList()
+        arrived = self.libsumo.simulation.getArrivedIDList()
+        self.vehicles_departed += len(departed)
+        self.vehicles_arrived += len(arrived)
 
         if self.measure_enabled:
-            self.active_vehicles.update(self.libsumo.simulation.getDepartedIDList())
-            self.active_vehicles.difference_update(self.libsumo.simulation.getArrivedIDList())
+            self.active_vehicles.update(departed)
+            self.active_vehicles.difference_update(arrived)
 
             for vehicle in self.active_vehicles:
                 self.vehicle_dict[vehicle].doMeasures()

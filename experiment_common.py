@@ -88,13 +88,18 @@ def _run_episode_worker(args):
             tl.performStep()
 
         measures = sim.get_measures()
-        vehicle_count = len(measures)
+        vehicles_generated = len(measures)  # One record for every generated vehicle, including those still to depart.
         total_co2 = sum(m["totalCO2Emissions"] for m in measures)
 
         return {
             "episode": int(ep_id),
+            "vehicles_generated": vehicles_generated,
+            "vehicles_departed": sim.vehicles_departed,
+            "vehicles_arrived": sim.vehicles_arrived,
+            "end_time_s": libsumo.simulation.getTime(),
+            "stop_reason": "no_remaining_vehicles" if libsumo.simulation.getMinExpectedNumber() == 0 else "time_limit",
             "co2": float(total_co2),
-            "co2_avg": float(total_co2 / vehicle_count) if vehicle_count else 0.0,
+            "co2_avg": float(total_co2 / vehicles_generated) if vehicles_generated else 0.0,
             "travel_time": float(sum(m["totalTravelTime"] for m in measures)),
             "waiting_time": float(sum(m["totalWaitingTime"] for m in measures)),
         }

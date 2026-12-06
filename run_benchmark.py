@@ -12,10 +12,14 @@ Examples:
 """
 import argparse
 import os
-from episode_bank import ensure_episode_bank, load_json, BENCHMARK_START_SEEDS, check_disjoint_from_optimisation
+import tempfile
+from datetime import datetime, timezone
+import libsumo
+from episode_bank import ensure_episode_bank, load_json, save_json, BENCHMARK_START_SEEDS, check_disjoint_from_optimisation
 from algo_registry import build_stl2_spec, build_stl12_spec, build_improved_stl_spec
 from experiment_common import (
     evaluate_episodes,
+    improvement_pct,
     summarize_results,
     print_summary_compare,
     print_type_statistics_compare,
@@ -28,6 +32,37 @@ def _load_params(path):
     if isinstance(payload, dict) and "params" in payload and isinstance(payload["params"], dict):
         return {k: float(v) for k, v in payload["params"].items()}
     return {k: float(v) for k, v in payload.items()} if isinstance(payload, dict) else {}
+
+
+def _save_episode_results(log_root, bank, spec, tuned_params, baseline_results, candidate_results):
+    episodes = []
+    # evaluate_episodes checks the results against bank.all_episodes for each controller.
+    for base, cand in zip(baseline_results, candidate_results, strict=True):
+        episode = base["episode"]
+        scenario, requested = bank.metadata[episode]
+        episodes.append({
+            "episode": episode,
+            "scenario": scenario,
+            "vehicles_requested": requested,
+            "baseline": {k: v for k, v in base.items() if k != "episode"},
+            "candidate": {k: v for k, v in cand.items() if k != "episode"},
+            "co2_avg_gain_pct": improvement_pct(base["co2_avg"], cand["co2_avg"]),
+        })
+
+    report = {
+        "sumo_version": libsumo.getVersion()[1],
+        "baseline": {"controller": "stl2", "params": spec.baseline_module_defaults},
+        "candidate": {"controller": spec.name, "params": {**spec.candidate_module_defaults, **tuned_params}},
+        "bank_config": bank.bank_config,
+        "episodes": episodes,
+    }
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    path = os.path.join(log_root, f"episode_results_{stamp}_{os.getpid()}.json")
+    with tempfile.TemporaryDirectory(dir=log_root) as staging:
+        temporary_path = os.path.join(staging, "episodes.json")
+        save_json(temporary_path, report)
+        os.replace(temporary_path, path)
+    return path
 
 
 def main():
@@ -108,6 +143,9 @@ def main():
         log_dir=os.path.join(log_root, "candidate"),
         n_jobs=args.n_jobs,
     )
+
+    results_path = _save_episode_results(log_root, bank, spec, tuned_params, baseline_results, candidate_results)
+    print(f"Per-episode results saved to: {results_path}")
 
     base_summary = summarize_results(baseline_results)
     cand_summary = summarize_results(candidate_results)
